@@ -20,7 +20,7 @@ void initialize_startup_fonts(RendererContainer&);
 
 struct BuildRendererBindings {
     IDirect3DDevice9** device_slot; // borrowed shader-device state
-    void** bridge_holder; // nullable Steam CD3D9Renderer* slot
+    OverlayBridge bridge;
 };
 // Actual loaded module/interface inputs, with build-specific instruction and
 // section provenance checks. No captured device/object pointer is an input.

@@ -97,7 +97,8 @@ Image checked(void* pointer, std::uint32_t nt_offset, std::uint32_t timestamp, s
 }
 Image checked_overlay(void* pointer) {
     const auto identity = require_overlay_build_identity(static_cast<const std::byte*>(pointer));
-    return checked(pointer, 0x130, identity.timestamp, 0x190000, identity.checksum);
+    return checked(pointer, identity.nt_offset, identity.timestamp, identity.image_size,
+                      identity.checksum);
 }
 }
 BuildFinalStartupBindings initialize_build_final_startup_bindings(NativeDataImage& data) {

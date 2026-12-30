@@ -3,14 +3,14 @@
 
 namespace skeet::ui {
 void FrameRuntime::render() { // 43384182..433841C8
-    if (shutdown_ || !bridge_ || !*bridge_)
+    if (shutdown_ || !bridge_.holder || !*bridge_.holder)
         return;
-    auto* object = *bridge_;
+    auto* object = *bridge_.holder;
     engine::invoke<void>(object, 1);
-    engine::invoke<void>(object, 10);
+    engine::invoke<void>(object, bridge_.capture_slot);
     if (!shutdown_)
         renderer_.draw();
-    engine::invoke<void>(object, 11);
+    engine::invoke<void>(object, bridge_.restore_slot);
     engine::invoke<void>(object, 2);
 }
 } // namespace skeet::ui

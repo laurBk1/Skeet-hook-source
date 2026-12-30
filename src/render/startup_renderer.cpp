@@ -103,22 +103,23 @@ IDirect3DDevice9** shader_device_slot(const engine::NativeDataImage& data) {
     require(*slot != nullptr, "The game D3D9 device has not been created");
     return slot;
 }
-void** overlay_bridge_holder(const engine::NativeDataImage& data) {
+OverlayBridge overlay_bridge(const engine::NativeDataImage& data) {
     auto* module = data.native_cell<std::byte*>(0x43468D08);
     if (!module)
-        return nullptr; //43384182 explicitly accepts a missing bridge.
+        return {}; //43384182 explicitly accepts a missing bridge.
     const auto identity = engine::require_overlay_build_identity(module);
     const auto image =
-        checked_image(module, 0x130, identity.timestamp, 0x190000, identity.checksum);
+        checked_image(module, identity.nt_offset, identity.timestamp, identity.image_size,
+                      identity.checksum);
     // CD3D9Renderer's genuine frame producer reads the active renderer slot,
-    // tests it, and publishes EBX to that SAME slot before copying+A4/+A8.
+    // tests it, and publishes EBX to that SAME slot before copying the build-specific float pair.
     static constexpr std::array<int, 32> pattern{
         0x8B, 0x0D, -1, -1, -1, -1, 0x85, 0xC9, 0x0F, 0x85, -1,   -1, -1, -1, 0xDD, 0xD8,
-        0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83, 0xA4, 0,  0,  0,  0xF3, 0x0F};
+        0x89, 0x1D, -1, -1, -1, -1, 0xF3, 0x0F, 0x10, 0x83, -1, -1, -1, -1, 0xF3, 0x0F};
     const std::byte* found = nullptr;
     for (std::size_t i = 0; i + pattern.size() <= image.text.size; ++i) {
         const auto* code = image.text.first + i;
-        if (!matches(code, pattern))
+        if (!matches(code, pattern) || read<std::uint32_t>(code + 26) != identity.renderer_field)
             continue;
         require(!found, "Active overlay renderer producer is ambiguous");
         found = code;
@@ -132,7 +133,7 @@ void** overlay_bridge_holder(const engine::NativeDataImage& data) {
             "Overlay renderer holder is outside module data");
     // Its current value is nullable and remains owned by Steam. FrameRuntime
     // rereads the holder each invocation; no captured object is instantiated.
-    return holder;
+    return {holder, identity.capture_slot, identity.restore_slot};
 }
 std::shared_ptr<engine::NativeDataImage>
 checked_owner(std::shared_ptr<engine::NativeDataImage> data, GuiDpiState& dpi) {
@@ -173,13 +174,13 @@ void initialize_startup_fonts(RendererContainer& renderer) { //font portion4348F
     renderer.font_definitions[6].height = 9;
 }
 BuildRendererBindings discover_build_renderer_bindings(const engine::NativeDataImage& data) {
-    return {shader_device_slot(data), overlay_bridge_holder(data)};
+    return {shader_device_slot(data), overlay_bridge(data)};
 }
 StartupRenderer::StartupRenderer(std::shared_ptr<engine::NativeDataImage> data, GuiDpiState& dpi)
     : data_(checked_owner(std::move(data), dpi)), dpi_(dpi),
       bindings_(discover_build_renderer_bindings(*data_)), renderer_(*bindings_.device_slot),
       owned_listener_(std::in_place, renderer_), listener_(&*owned_listener_),
-      frame_(renderer_, bindings_.bridge_holder, data_->native_cell<std::uint32_t>(0x4347C9FC)) {
+      frame_(renderer_, bindings_.bridge, data_->native_cell<std::uint32_t>(0x4347C9FC)) {
     initialize();
 }
 StartupRenderer::StartupRenderer(std::shared_ptr<engine::NativeDataImage> data, GuiDpiState& dpi,
@@ -187,7 +188,7 @@ StartupRenderer::StartupRenderer(std::shared_ptr<engine::NativeDataImage> data, 
     : data_(checked_owner(std::move(data), dpi)), dpi_(dpi),
       bindings_(discover_build_renderer_bindings(*data_)), renderer_(*bindings_.device_slot),
       listener_(&listener),
-      frame_(renderer_, bindings_.bridge_holder, data_->native_cell<std::uint32_t>(0x4347C9FC)) {
+      frame_(renderer_, bindings_.bridge, data_->native_cell<std::uint32_t>(0x4347C9FC)) {
     if (!listener.follows(data_->native_cell<RendererContainer*>(0x4347690C)))
         throw std::invalid_argument(
             "Startup renderer must borrow its canonical early device listener");
@@ -196,7 +197,7 @@ StartupRenderer::StartupRenderer(std::shared_ptr<engine::NativeDataImage> data, 
 void StartupRenderer::initialize() {
     initialize_window_size(renderer_.backend());
     initialize_startup_fonts(renderer_);
-    data_->native_cell<void**>(0x43468350) = bindings_.bridge_holder;
+    data_->native_cell<void**>(0x43468350) = bindings_.bridge.holder;
     data_->native_cell<RendererContainer*>(0x4347690C) = &renderer_;
 }
 StartupRenderer::~StartupRenderer() {
